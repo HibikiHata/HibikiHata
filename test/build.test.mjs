@@ -334,7 +334,7 @@ test("renderPage: 共有用の固定 meta とアイコンをすべて出す", ()
     '<meta property="og:image:height" content="630">',
     '<meta property="og:image:type" content="image/png">',
     '<meta property="og:image:alt" content="Hibiki Hata, hibikihata.com">',
-    '<meta name="twitter:site" content="@00001Neo">',
+    '<meta name="twitter:site" content="@hibikihata">',
     '<meta name="twitter:image:alt" content="Hibiki Hata, hibikihata.com">',
   ]) {
     assert.ok(html.includes(tag), tag);

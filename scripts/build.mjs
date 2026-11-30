@@ -82,7 +82,7 @@ function headLines({ meta, url, stylesheets }) {
     '<meta property="og:image:type" content="image/png">',
     `<meta property="og:image:alt" content="${OG_IMAGE_ALT}">`,
     '<meta name="twitter:card" content="summary_large_image">',
-    '<meta name="twitter:site" content="@00001Neo">',
+    '<meta name="twitter:site" content="@hibikihata">',
     `<meta name="twitter:image:alt" content="${OG_IMAGE_ALT}">`,
   );
   return lines;

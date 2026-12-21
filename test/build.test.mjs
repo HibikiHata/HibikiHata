@@ -405,6 +405,9 @@ test("実サイト: 全ページが不変条件を満たす", async (t) => {
     assert.ok(html.includes(`<meta property="og:url" content="${loc}">`), `${loc}: og:url`);
     assert.ok(html.includes('<a class="xbtn follow"'), `${loc}: follow button`);
     assert.ok(!/\{\{\w+\}\}/.test(html.split("<main>")[0]), `${loc}: unfilled placeholder`);
+    // 検索結果で切れない長さに収める（Google は約 160 字で切る。2026-12-22 SEO 点検）
+    const description = html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? "";
+    assert.ok(description.length <= 170, `${loc}: description is ${description.length} chars (max 170)`);
     if (loc.includes("/writing/")) {
       const data = jsonLd(html);
       assert.equal(data?.["@type"], "Article", `${loc}: Article JSON-LD`);

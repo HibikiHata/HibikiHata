@@ -2,10 +2,10 @@
 title: rdap.org answers 404 for registered .me domains — Hibiki Hata
 description: .me is not listed in the IANA RDAP bootstrap file, so rdap.org answers 404 even for registered .me names. How to tell the two apart, and what to check instead.
 type: article
+published: 2026-09-26
 -->
 <main>
   <h1>rdap.org answers 404 for registered .me domains</h1>
-  <p><small>Last updated 2026-09-26</small></p>
 
   <p><strong>Conclusion.</strong> A <code>404</code> from <code>rdap.org</code> for a <code>.me</code> name does not mean the name is free. The <code>.me</code> back-end operator runs an RDAP server, but it is not listed in IANA's RDAP bootstrap file, so <code>rdap.org</code> has no server to forward the query to and answers <code>404</code> itself — the same status code a genuinely unregistered name gets. You can tell the two apart by whether <code>rdap.org</code> redirected. For <code>.me</code>, check WHOIS, the back-end operator's RDAP server directly, or a registrar's search instead. This holds as of September 2026 (<code>dns.json</code> edition 2026-09-16) and ends if <code>.me</code> is added to that file.</p>
 

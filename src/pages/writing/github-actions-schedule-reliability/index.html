@@ -2,10 +2,10 @@
 title: GitHub Actions schedules ran hours late, and an hourly one rarely ran — Hibiki Hata
 description: Three months of run records from my own repositories: daily schedules ran every day but hours late, an hourly schedule ran about once every six or seven hours, and an external cron calling workflow_dispatch ran every hour.
 type: article
+published: 2026-11-12
 -->
 <main>
   <h1>GitHub Actions schedules ran hours late, and an hourly one rarely ran</h1>
-  <p><small>Last updated 2026-11-12</small></p>
 
   <p><strong>Conclusion.</strong> Do not rely on the <code>schedule</code> event for anything that has to happen at a given time. In my repositories, two daily schedules ran every day for over three months, but always late: usually by two to four hours, and by up to more than nine. An hourly schedule in another repository ran only about once every six or seven hours. When a Cloudflare Worker called <code>workflow_dispatch</code> on a cron instead, a run started every hour at the minute it was asked for. Separately, two public repositories whose default branch had not changed for 83 days still had their schedules enabled, so an unchanged default branch alone does not trigger the 60-day rule.</p>
 

@@ -13,7 +13,9 @@ const ORIGIN = "https://hibikihata.com";
 const SITE_NAME = "Hibiki Hata";
 const OG_IMAGE = `${ORIGIN}/images/og-v1.png`;
 const OG_IMAGE_ALT = "Hibiki Hata, hibikihata.com";
-const KEYS = new Set(["title", "description", "type", "noindex"]);
+const KEYS = new Set(["title", "description", "type", "noindex", "published", "updated"]);
+const DATE_KEYS = ["published", "updated"];
+const SAME_AS = ["https://github.com/HibikiHata", "https://x.com/hibikihata"];
 const TYPES = new Set(["website", "article"]);
 
 const ABOUT_META = {
@@ -57,10 +59,78 @@ export function parsePage(source, file) {
   if (!meta.title) throw new Error(`${file}: title is required`);
   if (!meta.noindex && !meta.description) throw new Error(`${file}: description is required for indexable pages`);
   if (!TYPES.has(meta.type)) throw new Error(`${file}: type must be website or article, got "${meta.type}"`);
+  checkDates(meta, file);
   return { meta, main: source.slice(m[0].length).trim() };
 }
 
-function headLines({ meta, url, stylesheets }) {
+// 実在する暦日の YYYY-MM-DD だけを通す（2026-02-30 などは Date が繰り上げるので往復で弾く）
+function isDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+// 記事は公開日が必須。更新日は省略時に公開日と同じ。記事以外は日付を持たない
+function checkDates(meta, file) {
+  if (meta.type !== "article") {
+    for (const key of DATE_KEYS) {
+      if (meta[key] !== undefined) throw new Error(`${file}: ${key} is allowed only on type: article`);
+    }
+    return;
+  }
+  if (meta.published === undefined) throw new Error(`${file}: published is required for articles`);
+  meta.updated ??= meta.published;
+  for (const key of DATE_KEYS) {
+    if (!isDate(meta[key])) throw new Error(`${file}: ${key} must be a real date in YYYY-MM-DD, got "${meta[key]}"`);
+  }
+  if (meta.updated < meta.published) throw new Error(`${file}: updated (${meta.updated}) is before published (${meta.published})`);
+}
+
+// 機械向けの説明（schema.org）。トップは WebSite と Person、記事は Article、ほかは出さない
+function structuredData({ meta, url, urlPath }) {
+  if (meta.type === "article") {
+    return {
+      "@context": "https://schema.org",
+      "@type": "Article",
+      headline: meta.title.replace(new RegExp(` — ${SITE_NAME}$`), ""),
+      description: meta.description,
+      url,
+      mainEntityOfPage: url,
+      image: OG_IMAGE,
+      datePublished: meta.published,
+      dateModified: meta.updated,
+      inLanguage: "en",
+      author: { "@type": "Person", name: SITE_NAME, url: `${ORIGIN}/about/` },
+    };
+  }
+  if (urlPath === "/") {
+    return {
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "WebSite", name: SITE_NAME, url, inLanguage: "en" },
+        { "@type": "Person", name: SITE_NAME, url, sameAs: SAME_AS },
+      ],
+    };
+  }
+  return null;
+}
+
+// script の中に置くので < を \u003c にして、本文が </script> で閉じさせないようにする
+function jsonLdTag(data) {
+  return `<script type="application/ld+json">${JSON.stringify(data).replaceAll("<", "\\u003c")}</script>`;
+}
+
+// 記事の h1 の直後に日付の行を差し込む。日付の正本は front matter だけにする
+function withDateLine(meta, main) {
+  if (meta.type !== "article") return main;
+  const closes = main.match(/<\/h1>/g)?.length ?? 0;
+  if (closes !== 1) throw new Error(`article "${meta.title}": main must contain exactly one h1, found ${closes}`);
+  const time = (d) => `<time datetime="${d}">${d}</time>`;
+  const updated = meta.updated === meta.published ? "" : ` · Updated ${time(meta.updated)}`;
+  return main.replace("</h1>", `</h1>\n  <p><small>Published ${time(meta.published)}${updated}</small></p>`);
+}
+
+function headLines({ meta, url, urlPath, stylesheets }) {
   const lines = [];
   if (meta.description !== undefined) lines.push(`<meta name="description" content="${escapeHtml(meta.description)}">`);
   if (meta.noindex) lines.push('<meta name="robots" content="noindex">');
@@ -85,6 +155,8 @@ function headLines({ meta, url, stylesheets }) {
     '<meta name="twitter:site" content="@hibikihata">',
     `<meta name="twitter:image:alt" content="${OG_IMAGE_ALT}">`,
   );
+  const data = structuredData({ meta, url, urlPath });
+  if (data) lines.push(jsonLdTag(data));
   return lines;
 }
 
@@ -93,9 +165,9 @@ export function renderPage({ layout, meta, main, urlPath, stylesheets = [] }) {
   const url = urlPath === null ? null : ORIGIN + urlPath;
   const values = {
     title: escapeHtml(meta.title),
-    head: headLines({ meta, url, stylesheets }).join("\n"),
+    head: headLines({ meta, url, urlPath, stylesheets }).join("\n"),
     brand: urlPath === "/" ? `<h1>${SITE_NAME}</h1>` : `<a href="/">${SITE_NAME}</a>`,
-    main,
+    main: withDateLine(meta, main),
   };
   return layout.replace(/\{\{(\w+)\}\}/g, (_, name) => {
     if (!Object.hasOwn(values, name)) throw new Error(`layout: unknown placeholder {{${name}}}`);

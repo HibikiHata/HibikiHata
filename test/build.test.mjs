@@ -55,7 +55,7 @@ test("parsePage: front matter の値と本文を分けて返す", () => {
 });
 
 test("parsePage: type と noindex を読み取る", () => {
-  const article = parsePage("<!--\ntitle: T\ndescription: D\ntype: article\n-->\n<main></main>\n", "a.html");
+  const article = parsePage("<!--\ntitle: T\ndescription: D\ntype: article\npublished: 2026-09-26\n-->\n<main></main>\n", "a.html");
   assert.equal(article.meta.type, "article");
   const missing = parsePage("<!--\ntitle: Page not found\nnoindex: true\n-->\n<main></main>\n", "404.html");
   assert.equal(missing.meta.noindex, true);
@@ -80,6 +80,118 @@ test("parsePage: front matter が無いと失敗する", () => {
 
 test("parsePage: type は website と article 以外を受け付けない", () => {
   assert.throws(() => parsePage("<!--\ntitle: T\ndescription: D\ntype: blog\n-->\n<main></main>\n", "x.html"), /type/);
+});
+
+// ---------- 記事の日付（published / updated） ----------
+
+const ARTICLE_SRC = (dates) => `<!--\ntitle: T — Hibiki Hata\ndescription: D\ntype: article\n${dates}-->\n<main>\n  <h1>T</h1>\n  <p>Body</p>\n</main>\n`;
+
+test("parsePage: 記事の published と updated を読み、updated が無ければ published と同じにする", () => {
+  const both = parsePage(ARTICLE_SRC("published: 2026-09-26\nupdated: 2026-11-12\n"), "a.html");
+  assert.equal(both.meta.published, "2026-09-26");
+  assert.equal(both.meta.updated, "2026-11-12");
+  const only = parsePage(ARTICLE_SRC("published: 2026-09-26\n"), "a.html");
+  assert.equal(only.meta.updated, "2026-09-26");
+});
+
+test("parsePage: 記事に published が無いと失敗する", () => {
+  assert.throws(() => parsePage(ARTICLE_SRC(""), "w/index.html"), /w\/index\.html.*published/);
+});
+
+test("parsePage: 日付は実在する YYYY-MM-DD だけを受け付ける", () => {
+  for (const bad of ["2026-9-26", "2026-02-30", "26-09-2026", "2026-09-26T00:00"]) {
+    assert.throws(() => parsePage(ARTICLE_SRC(`published: ${bad}\n`), "a.html"), /published/, bad);
+  }
+});
+
+test("parsePage: updated が published より前なら失敗する", () => {
+  assert.throws(() => parsePage(ARTICLE_SRC("published: 2026-11-12\nupdated: 2026-09-26\n"), "a.html"), /updated/);
+});
+
+test("parsePage: 記事でないページに日付があると失敗する", () => {
+  assert.throws(
+    () => parsePage("<!--\ntitle: T\ndescription: D\npublished: 2026-09-26\n-->\n<main></main>\n", "c.html"),
+    /published.*article/,
+  );
+});
+
+function jsonLd(html) {
+  const m = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  return m ? JSON.parse(m[1]) : null;
+}
+
+test("renderPage: 記事は h1 の直後に公開日と更新日を <time> で出す", () => {
+  const { meta, main } = parsePage(ARTICLE_SRC("published: 2026-09-26\nupdated: 2026-11-12\n"), "a.html");
+  const html = renderPage({ layout: LAYOUT, meta, main, urlPath: "/writing/t/" });
+  assert.ok(
+    html.includes(
+      '<h1>T</h1>\n  <p><small>Published <time datetime="2026-09-26">2026-09-26</time> · Updated <time datetime="2026-11-12">2026-11-12</time></small></p>',
+    ),
+  );
+});
+
+test("renderPage: 更新日が公開日と同じなら公開日だけを出す", () => {
+  const { meta, main } = parsePage(ARTICLE_SRC("published: 2026-09-26\n"), "a.html");
+  const html = renderPage({ layout: LAYOUT, meta, main, urlPath: "/writing/t/" });
+  assert.ok(html.includes('<p><small>Published <time datetime="2026-09-26">2026-09-26</time></small></p>'));
+  assert.ok(!html.includes("Updated"));
+});
+
+test("renderPage: 記事の本文に h1 がちょうど1つでなければ失敗する", () => {
+  const { meta } = parsePage(ARTICLE_SRC("published: 2026-09-26\n"), "a.html");
+  assert.throws(() => renderPage({ layout: LAYOUT, meta, main: "<main><p>x</p></main>", urlPath: "/writing/t/" }), /h1/);
+});
+
+test("renderPage: 記事に Article の JSON-LD を入れる", () => {
+  const { meta, main } = parsePage(ARTICLE_SRC("published: 2026-09-26\nupdated: 2026-11-12\n"), "a.html");
+  const data = jsonLd(renderPage({ layout: LAYOUT, meta, main, urlPath: "/writing/t/" }));
+  assert.deepEqual(data, {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline: "T",
+    description: "D",
+    url: "https://hibikihata.com/writing/t/",
+    mainEntityOfPage: "https://hibikihata.com/writing/t/",
+    image: "https://hibikihata.com/images/og-v1.png",
+    datePublished: "2026-09-26",
+    dateModified: "2026-11-12",
+    inLanguage: "en",
+    author: { "@type": "Person", name: "Hibiki Hata", url: "https://hibikihata.com/about/" },
+  });
+});
+
+test("renderPage: トップページに WebSite と Person の JSON-LD を入れ、他の website ページには入れない", () => {
+  const data = jsonLd(renderPage({ layout: LAYOUT, meta: { ...META, title: "Hibiki Hata" }, main: "<main></main>", urlPath: "/" }));
+  assert.deepEqual(data, {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "WebSite", name: "Hibiki Hata", url: "https://hibikihata.com/", inLanguage: "en" },
+      {
+        "@type": "Person",
+        name: "Hibiki Hata",
+        url: "https://hibikihata.com/",
+        sameAs: ["https://github.com/HibikiHata", "https://x.com/hibikihata"],
+      },
+    ],
+  });
+  assert.equal(jsonLd(renderPage({ layout: LAYOUT, meta: META, main: "<main></main>", urlPath: "/contact/" })), null);
+});
+
+test("renderPage: JSON-LD の中の < はエスケープして script を閉じさせない", () => {
+  const { meta, main } = parsePage(ARTICLE_SRC("published: 2026-09-26\n").replace("description: D", "description: a </script> b"), "a.html");
+  const html = renderPage({ layout: LAYOUT, meta, main, urlPath: "/writing/t/" });
+  assert.ok(!html.includes("a </script> b"));
+  assert.equal(jsonLd(html).description, "a </script> b");
+});
+
+test("renderPage: noindex のページには JSON-LD を入れない", () => {
+  const html = renderPage({
+    layout: LAYOUT,
+    meta: { title: "Page not found — Hibiki Hata", type: "website", noindex: true },
+    main: "<main></main>",
+    urlPath: null,
+  });
+  assert.equal(jsonLd(html), null);
 });
 
 // ---------- renderPage ----------
@@ -110,7 +222,7 @@ test("renderPage: トップページだけ名前を h1 にし、他はトップ�
 });
 
 test("renderPage: 記事は og:type を article にする", () => {
-  const html = renderPage({ layout: LAYOUT, meta: { ...META, type: "article" }, main: "<main></main>", urlPath: "/writing/x/" });
+  const html = renderPage({ layout: LAYOUT, meta: { ...META, type: "article", published: "2026-09-26", updated: "2026-09-26" }, main: "<main><h1>X</h1></main>", urlPath: "/writing/x/" });
   assert.ok(html.includes('<meta property="og:type" content="article">'));
 });
 
@@ -212,7 +324,7 @@ async function fixtureSite(t) {
   const root = await tempDir(t);
   await put(root, "src/layout.html", LAYOUT);
   await put(root, "src/pages/index.html", "<!--\ntitle: Home\ndescription: D\n-->\n<main>home</main>\n");
-  await put(root, "src/pages/writing/x/index.html", "<!--\ntitle: X\ndescription: D\ntype: article\n-->\n<main>x</main>\n");
+  await put(root, "src/pages/writing/x/index.html", "<!--\ntitle: X\ndescription: D\ntype: article\npublished: 2026-09-26\n-->\n<main><h1>X</h1>x</main>\n");
   await put(root, "src/pages/404.html", "<!--\ntitle: Not found\nnoindex: true\n-->\n<main>404</main>\n");
   await put(root, "static/style.css", "body{}");
   await put(root, "static/images/og-v1.png", "png");
@@ -225,7 +337,7 @@ test("buildSite: ページを <パス>/index.html に、404 を 404.html に書�
   await buildSite({ root, fetchImpl: fakeFetch(`<p>Hi</p>${COUNTER}`) });
   const dist = path.join(root, "dist");
   assert.ok((await readFile(path.join(dist, "index.html"), "utf8")).includes("<main>home</main>"));
-  assert.ok((await readFile(path.join(dist, "writing/x/index.html"), "utf8")).includes("<main>x</main>"));
+  assert.ok((await readFile(path.join(dist, "writing/x/index.html"), "utf8")).includes("<main><h1>X</h1>\n  <p><small>Published"));
   assert.ok((await readFile(path.join(dist, "404.html"), "utf8")).includes("<main>404</main>"));
   assert.ok((await readFile(path.join(dist, "about/index.html"), "utf8")).includes("<p>Hi</p>"));
 });
@@ -293,7 +405,14 @@ test("実サイト: 全ページが不変条件を満たす", async (t) => {
     assert.ok(html.includes(`<meta property="og:url" content="${loc}">`), `${loc}: og:url`);
     assert.ok(html.includes('<a class="xbtn follow"'), `${loc}: follow button`);
     assert.ok(!/\{\{\w+\}\}/.test(html.split("<main>")[0]), `${loc}: unfilled placeholder`);
+    if (loc.includes("/writing/")) {
+      const data = jsonLd(html);
+      assert.equal(data?.["@type"], "Article", `${loc}: Article JSON-LD`);
+      assert.ok(html.includes(`<time datetime="${data.datePublished}">`), `${loc}: published <time>`);
+      assert.ok(!html.includes("Last updated"), `${loc}: hand-written date line left over`);
+    }
   }
+  assert.equal(jsonLd(await readFile(path.join(outDir, "index.html"), "utf8"))?.["@graph"]?.[1]?.["@type"], "Person");
   const notFound = await readFile(path.join(outDir, "404.html"), "utf8");
   assert.ok(notFound.includes('<meta name="robots" content="noindex">'));
   for (const asset of ["style.css", "github-markdown.css", "favicon.svg", "robots.txt", "llms.txt", "images/og-v1.png"]) {
